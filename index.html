@@ -1,0 +1,1404 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>JARVIS Cockpit</title>
+
+  <!-- Balises PWA & iOS plein écran -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="JARVIS" />
+  <meta name="theme-color" content="#090d16" />
+
+  <!-- Icône Apple Touch en SVG Data URI (HUD néon cyan/indigo) -->
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23090d16'/%3E%3Ccircle cx='90' cy='90' r='58' fill='none' stroke='%2306b6d4' stroke-width='6' stroke-dasharray='18 8'/%3E%3Ccircle cx='90' cy='90' r='42' fill='none' stroke='%236366f1' stroke-width='4'/%3E%3Ccircle cx='90' cy='90' r='16' fill='%2306b6d4'/%3E%3C/svg%3E" />
+
+  <!-- Police Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS & Chart.js via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            cockpit: {
+              bg: '#090d16',
+              card: '#111827',
+              border: '#1f2937',
+              cyan: '#06b6d4',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              red: '#ef4444'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+    }
+    html, body {
+      background-color: #090d16;
+      color: #f3f4f6;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .pt-safe {
+      padding-top: calc(var(--sat) + 0.75rem);
+    }
+    .pb-safe-nav {
+      padding-bottom: calc(var(--sab) + 5.5rem);
+    }
+    .bottom-nav-safe {
+      padding-bottom: calc(var(--sab) + 0.5rem);
+    }
+    /* Scrollbar discrète */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #090d16; }
+    ::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 999px; }
+
+    @keyframes spinFast {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-fast {
+      animation: spinFast 0.7s linear infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Conteneur principal mobile-first -->
+  <div class="max-w-lg mx-auto min-h-screen flex flex-col relative">
+
+    <!-- ==================== ONGLET 1 : AUJOURD'HUI ==================== -->
+    <main id="tab-today" class="tab-panel px-4 pt-safe pb-safe-nav space-y-4">
+      <!-- En-tête -->
+      <header class="flex items-start justify-between gap-2 pt-1">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#06b6d4]"></span>
+            <h1 class="text-xl font-extrabold tracking-tight text-white">JARVIS <span class="text-cyan-400 font-semibold">Cockpit</span></h1>
+          </div>
+          <p id="today-date-label" class="text-xs text-gray-400 capitalize mt-0.5"></p>
+          <span class="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-cyan-950/70 text-cyan-300 border border-cyan-800/60">
+            Mode Prototype Local
+          </span>
+        </div>
+        <div class="flex flex-col items-end">
+          <button id="btn-sync" onclick="triggerSync()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-800/90 hover:bg-gray-700 active:scale-95 border border-gray-700 text-xs font-semibold text-cyan-300 transition">
+            <svg id="sync-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Sync</span>
+          </button>
+          <span id="last-sync-label" class="text-[10px] text-gray-500 mt-1">Dernière sync : --:--</span>
+        </div>
+      </header>
+
+      <!-- Carte Garmin Epix Pro (47 mm) -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3.5 shadow-lg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-white">Garmin Epix Pro <span class="text-gray-400 font-normal">(47 mm)</span></h2>
+              <p class="text-[11px] text-gray-400">Biométrie & récupération</p>
+            </div>
+          </div>
+          <button onclick="openGarminModal()" class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-[11px] font-medium text-gray-300 active:scale-95 transition">
+            Éditer
+          </button>
+        </div>
+
+        <!-- Body Battery + Sommeil -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl p-3 flex items-center gap-3">
+            <div class="relative w-12 h-12 flex-shrink-0">
+              <svg class="w-12 h-12 -rotate-90" viewBox="0 0 44 44">
+                <circle cx="22" cy="22" r="18" fill="none" stroke="#1f2937" stroke-width="4.5"></circle>
+                <circle id="garmin-bb-ring" cx="22" cy="22" r="18" fill="none" stroke="#06b6d4" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="25"></circle>
+              </svg>
+              <span id="garmin-bb-val" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-white">78</span>
+            </div>
+            <div>
+              <p class="text-[11px] text-gray-400">Body Battery</p>
+              <p class="text-xs font-semibold text-cyan-400" id="garmin-bb-status">Élevée</p>
+            </div>
+          </div>
+
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl p-3 flex flex-col justify-center">
+            <p class="text-[11px] text-gray-400">Sommeil</p>
+            <div class="flex items-baseline gap-1.5 mt-0.5">
+              <span id="garmin-sleep-score" class="text-lg font-extrabold text-emerald-400">84</span>
+              <span class="text-[10px] text-gray-500">/100</span>
+            </div>
+            <p id="garmin-sleep-dur" class="text-[11px] text-gray-300 font-medium">7h 32m</p>
+          </div>
+        </div>
+
+        <!-- Pas (barre / 10 000) -->
+        <div class="bg-[#090d16] border border-[#1f2937] rounded-xl p-3">
+          <div class="flex justify-between items-center text-xs mb-1.5">
+            <span class="text-gray-400 font-medium">Pas du jour</span>
+            <span class="font-bold text-white"><span id="garmin-steps-val">7 420</span> <span class="text-gray-500 font-normal">/ 10 000</span></span>
+          </div>
+          <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
+            <div id="garmin-steps-bar" class="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 rounded-full transition-all duration-500" style="width: 74%"></div>
+          </div>
+        </div>
+
+        <!-- 3 mini métriques : Étages, Stress, FC Repos -->
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl py-2 px-1">
+            <p class="text-[10px] text-gray-400">Étages</p>
+            <p id="garmin-floors-val" class="text-sm font-bold text-white mt-0.5">11</p>
+          </div>
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl py-2 px-1">
+            <p class="text-[10px] text-gray-400">Stress moy.</p>
+            <p id="garmin-stress-val" class="text-sm font-bold text-amber-400 mt-0.5">26</p>
+          </div>
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl py-2 px-1">
+            <p class="text-[10px] text-gray-400">FC Repos</p>
+            <p class="text-sm font-bold text-rose-400 mt-0.5"><span id="garmin-rhr-val">51</span> <span class="text-[10px] font-normal text-gray-500">bpm</span></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Carte Mobilité RER B (Barbès <-> Massy TGV) -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md bg-blue-600 text-white text-xs font-extrabold tracking-wide">RER B</span>
+            <h2 class="text-sm font-bold text-white">Barbès ↔ Massy TGV</h2>
+          </div>
+          <!-- Statut cliquable -->
+          <button id="rer-status-btn" onclick="toggleRerStatus()" class="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition active:scale-95">
+            Trafic Normal
+          </button>
+        </div>
+
+        <!-- Sélecteur Aller / Retour -->
+        <div class="grid grid-cols-2 gap-1.5 bg-[#090d16] p-1 rounded-xl border border-[#1f2937]">
+          <button id="btn-rer-aller" onclick="setRerDirection('aller')" class="py-1.5 rounded-lg text-xs font-semibold transition">
+            Aller · Barbès → Massy
+          </button>
+          <button id="btn-rer-retour" onclick="setRerDirection('retour')" class="py-1.5 rounded-lg text-xs font-semibold transition">
+            Retour · Massy → Barbès
+          </button>
+        </div>
+
+        <!-- Horaires & porte-à-porte -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl p-2.5">
+            <p class="text-[10px] text-gray-400">Prochain train</p>
+            <p id="rer-train-1" class="text-base font-extrabold text-cyan-400 mt-0.5">08:14</p>
+            <p id="rer-train-1-code" class="text-[10px] text-gray-500">KALI · Voie 42</p>
+          </div>
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl p-2.5">
+            <p class="text-[10px] text-gray-400">Suivant</p>
+            <p id="rer-train-2" class="text-base font-extrabold text-white mt-0.5">08:22</p>
+            <p id="rer-train-2-code" class="text-[10px] text-gray-500">PIST · Voie 42</p>
+          </div>
+          <div class="bg-[#090d16] border border-[#1f2937] rounded-xl p-2.5">
+            <p class="text-[10px] text-gray-400">Porte-à-porte</p>
+            <p id="rer-door-time" class="text-base font-extrabold text-emerald-400 mt-0.5">44 min</p>
+            <p class="text-[10px] text-gray-500">Marche + RER</p>
+          </div>
+        </div>
+        <p id="rer-alert-note" class="hidden text-[11px] text-amber-300 bg-amber-950/50 border border-amber-800/60 rounded-xl px-3 py-2">
+          ⚠️ Ralentissement signalé entre Gare du Nord et Antony (+18 min). Prévoir départ anticipé.
+        </p>
+      </section>
+
+      <!-- Carte Nutrition du jour -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3 shadow-lg">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-bold text-white">Nutrition du jour</h2>
+            <p class="text-[11px] text-gray-400">Objectif quotidien</p>
+          </div>
+          <button onclick="switchTab('nutrition')" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#090d16] text-xs font-bold active:scale-95 transition">
+            + Logger un repas
+          </button>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <!-- Anneau Calories -->
+          <div class="relative w-20 h-20 flex-shrink-0">
+            <svg class="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="33" fill="none" stroke="#1f2937" stroke-width="7"></circle>
+              <circle id="today-kcal-ring" cx="40" cy="40" r="33" fill="none" stroke="#10b981" stroke-width="7" stroke-linecap="round" stroke-dasharray="207.3" stroke-dashoffset="207.3"></circle>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span id="today-kcal-consumed" class="text-sm font-extrabold text-white">0</span>
+              <span id="today-kcal-target" class="text-[10px] text-gray-400">/ 2500</span>
+            </div>
+          </div>
+
+          <!-- 3 barres macros -->
+          <div class="flex-1 space-y-2">
+            <div>
+              <div class="flex justify-between text-[11px] mb-0.5">
+                <span class="text-gray-300 font-medium">Protéines</span>
+                <span class="text-cyan-400 font-semibold"><span id="today-p-val">0</span> / <span id="today-p-tgt">180</span>g</span>
+              </div>
+              <div class="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                <div id="today-p-bar" class="h-full bg-cyan-400 rounded-full transition-all" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-0.5">
+                <span class="text-gray-300 font-medium">Glucides</span>
+                <span class="text-emerald-400 font-semibold"><span id="today-g-val">0</span> / <span id="today-g-tgt">270</span>g</span>
+              </div>
+              <div class="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                <div id="today-g-bar" class="h-full bg-emerald-400 rounded-full transition-all" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-0.5">
+                <span class="text-gray-300 font-medium">Lipides</span>
+                <span class="text-amber-400 font-semibold"><span id="today-l-val">0</span> / <span id="today-l-tgt">75</span>g</span>
+              </div>
+              <div class="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                <div id="today-l-bar" class="h-full bg-amber-400 rounded-full transition-all" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== ONGLET 2 : NUTRITION ==================== -->
+    <main id="tab-nutrition" class="tab-panel hidden px-4 pt-safe pb-safe-nav space-y-4">
+      <!-- Résumé sticky en haut -->
+      <div class="sticky top-0 z-20 -mx-4 px-4 py-3 bg-[#090d16]/95 backdrop-blur-md border-b border-[#1f2937]">
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <p class="text-[11px] text-gray-400 uppercase tracking-wider font-semibold">Restant aujourd'hui</p>
+            <p class="text-2xl font-extrabold text-white"><span id="nut-kcal-left">2500</span> <span class="text-xs font-medium text-gray-400">kcal</span></p>
+          </div>
+          <button onclick="openTargetsModal()" class="px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs font-semibold text-cyan-300 active:scale-95 transition">
+            ⚙️ Cibles
+          </button>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-[#111827] border border-[#1f2937] rounded-xl py-1.5">
+            <p class="text-[10px] text-gray-400">Protéines</p>
+            <p class="text-xs font-bold text-cyan-400"><span id="nut-p-sum">0</span>/<span id="nut-p-tgt">180</span>g</p>
+          </div>
+          <div class="bg-[#111827] border border-[#1f2937] rounded-xl py-1.5">
+            <p class="text-[10px] text-gray-400">Glucides</p>
+            <p class="text-xs font-bold text-emerald-400"><span id="nut-g-sum">0</span>/<span id="nut-g-tgt">270</span>g</p>
+          </div>
+          <div class="bg-[#111827] border border-[#1f2937] rounded-xl py-1.5">
+            <p class="text-[10px] text-gray-400">Lipides</p>
+            <p class="text-xs font-bold text-amber-400"><span id="nut-l-sum">0</span>/<span id="nut-l-tgt">75</span>g</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Favoris 1-tap -->
+      <section class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white">Favoris <span class="text-cyan-400 font-normal">(1 tap)</span></h2>
+          <span class="text-[11px] text-gray-500">Ajout instantané</span>
+        </div>
+        <div id="favorites-grid" class="grid grid-cols-2 gap-2.5">
+          <!-- Injecté dynamiquement -->
+        </div>
+      </section>
+
+      <!-- Formulaire Repas personnalisé -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-bold text-white">Repas personnalisé</h2>
+        <form id="custom-meal-form" onsubmit="handleAddCustomMeal(event)" class="space-y-3">
+          <div class="grid grid-cols-3 gap-2">
+            <input id="meal-name" type="text" required placeholder="Nom du repas" class="col-span-2 bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+            <select id="meal-type" class="bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2 py-2 text-xs text-gray-200 outline-none">
+              <option value="Déjeuner">Déjeuner</option>
+              <option value="Petit-déj">Petit-déj</option>
+              <option value="Dîner">Dîner</option>
+              <option value="Collation">Collation</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <div>
+              <label class="block text-[10px] text-gray-400 mb-1">Kcal</label>
+              <input id="meal-kcal" type="number" min="0" required placeholder="450" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-cyan-400 mb-1">Prot (g)</label>
+              <input id="meal-p" type="number" min="0" step="0.5" required placeholder="35" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-emerald-400 mb-1">Gluc (g)</label>
+              <input id="meal-g" type="number" min="0" step="0.5" required placeholder="50" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-amber-400 mb-1">Lip (g)</label>
+              <input id="meal-l" type="number" min="0" step="0.5" required placeholder="12" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer select-none">
+            <input id="meal-save-fav" type="checkbox" class="rounded bg-[#090d16] border-gray-600 text-cyan-500 focus:ring-0" />
+            <span>Enregistrer dans les favoris</span>
+          </label>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#090d16] text-xs font-bold active:scale-[0.98] transition">
+            Ajouter au journal
+          </button>
+        </form>
+      </section>
+
+      <!-- Journal du jour -->
+      <section class="space-y-2">
+        <h2 class="text-sm font-bold text-white">Journal du jour</h2>
+        <div id="today-meals-list" class="space-y-2">
+          <!-- Injecté dynamiquement -->
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== ONGLET 3 : SPORT & POIDS ==================== -->
+    <main id="tab-sport" class="tab-panel hidden px-4 pt-safe pb-safe-nav space-y-4">
+      <header class="pt-1">
+        <h1 class="text-xl font-extrabold text-white">Sport & Poids</h1>
+        <p class="text-xs text-gray-400">Suivi MyHealth & séances Dou</p>
+      </header>
+
+      <!-- Bloc Suivi Poids (MyHealth) -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3.5 shadow-lg">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-[11px] text-gray-400 font-medium">Poids actuel (MyHealth)</p>
+            <div class="flex items-baseline gap-2 mt-0.5">
+              <span id="weight-latest-val" class="text-3xl font-extrabold text-white">--.-</span>
+              <span class="text-sm text-gray-400 font-semibold">kg</span>
+            </div>
+          </div>
+          <div class="text-right">
+            <p class="text-[10px] text-gray-400">vs moyenne 7j</p>
+            <span id="weight-delta-badge" class="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-bold bg-gray-800 text-gray-300">0.0 kg</span>
+          </div>
+        </div>
+
+        <!-- Graphique Chart.js -->
+        <div class="relative w-full h-44 bg-[#090d16] border border-[#1f2937] rounded-xl p-2">
+          <canvas id="weight-chart"></canvas>
+        </div>
+
+        <!-- Saisie rapide pesée -->
+        <form onsubmit="handleAddWeight(event)" class="grid grid-cols-12 gap-2">
+          <input id="weight-input-kg" type="number" step="0.1" min="30" max="200" required placeholder="Poids (kg)" class="col-span-5 bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <input id="weight-input-fat" type="number" step="0.1" min="3" max="60" placeholder="% Gras (opt.)" class="col-span-4 bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <button type="submit" class="col-span-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#090d16] text-xs font-bold active:scale-95 transition">
+            Logger
+          </button>
+        </form>
+      </section>
+
+      <!-- Bloc Séances Musculation (Dou) -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3 shadow-lg">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white">Séances Musculation <span class="text-cyan-400 font-normal">(Dou)</span></h2>
+          <span class="text-[10px] text-gray-400">Formule d'Epley</span>
+        </div>
+
+        <form id="workout-form" onsubmit="handleAddWorkout(event)" class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2">
+            <input id="wo-session" type="text" required placeholder="Séance (ex: Push, Pull)" class="bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+            <input id="wo-exercise" type="text" required placeholder="Exercice (ex: Développé couché)" class="bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[10px] text-gray-400 mb-1">Séries</label>
+              <input id="wo-sets" type="number" min="1" required placeholder="4" oninput="updateLiveWorkoutCalc()" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-gray-400 mb-1">Répétitions</label>
+              <input id="wo-reps" type="number" min="1" required placeholder="8" oninput="updateLiveWorkoutCalc()" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-gray-400 mb-1">Charge (kg)</label>
+              <input id="wo-weight" type="number" min="0" step="0.5" required placeholder="80" oninput="updateLiveWorkoutCalc()" class="w-full bg-[#090d16] border border-[#1f2937] focus:border-cyan-500 rounded-xl px-2.5 py-2 text-xs text-white outline-none" />
+            </div>
+          </div>
+
+          <!-- Calcul automatique en direct -->
+          <div class="flex items-center justify-between bg-[#090d16] border border-cyan-900/50 rounded-xl px-3 py-2 text-xs">
+            <div>
+              <span class="text-gray-400">1RM estimé : </span>
+              <span id="live-1rm" class="font-extrabold text-cyan-400">0 kg</span>
+            </div>
+            <div>
+              <span class="text-gray-400">Volume : </span>
+              <span id="live-vol" class="font-extrabold text-emerald-400">0 kg</span>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-[#090d16] text-xs font-bold active:scale-[0.98] transition">
+            Enregistrer l'exercice
+          </button>
+        </form>
+      </section>
+
+      <!-- Historique récent des exercices -->
+      <section class="space-y-2">
+        <h2 class="text-sm font-bold text-white">Historique récent</h2>
+        <div id="workouts-list" class="space-y-2">
+          <!-- Injecté dynamiquement -->
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== ONGLET 4 : PILOTAGE ==================== -->
+    <main id="tab-pilotage" class="tab-panel hidden px-4 pt-safe pb-safe-nav space-y-4">
+      <header class="pt-1">
+        <h1 class="text-xl font-extrabold text-white">Pilotage & Données</h1>
+        <p class="text-xs text-gray-400">Synthèse 7 jours, Digest IA et sauvegarde</p>
+      </header>
+
+      <!-- Synthèse 7 jours : 4 KPI -->
+      <section class="grid grid-cols-2 gap-2.5">
+        <div class="bg-[#111827] border border-[#1f2937] rounded-2xl p-3.5">
+          <p class="text-[11px] text-gray-400">Moy. Kcal / jour</p>
+          <p id="kpi-avg-kcal" class="text-xl font-extrabold text-white mt-1">--</p>
+          <p class="text-[10px] text-gray-500 mt-0.5">Sur jours loggés (7j)</p>
+        </div>
+        <div class="bg-[#111827] border border-[#1f2937] rounded-2xl p-3.5">
+          <p class="text-[11px] text-gray-400">Moy. Protéines / jour</p>
+          <p id="kpi-avg-prot" class="text-xl font-extrabold text-cyan-400 mt-1">-- g</p>
+          <p class="text-[10px] text-gray-500 mt-0.5">Objectif <span id="kpi-prot-target">180</span>g</p>
+        </div>
+        <div class="bg-[#111827] border border-[#1f2937] rounded-2xl p-3.5">
+          <p class="text-[11px] text-gray-400">Tendance Poids</p>
+          <p id="kpi-weight-trend" class="text-xl font-extrabold text-emerald-400 mt-1">-- kg</p>
+          <p class="text-[10px] text-gray-500 mt-0.5">Dernière vs début 7j</p>
+        </div>
+        <div class="bg-[#111827] border border-[#1f2937] rounded-2xl p-3.5">
+          <p class="text-[11px] text-gray-400">Volume soulevé (7j)</p>
+          <p id="kpi-total-vol" class="text-xl font-extrabold text-amber-400 mt-1">-- kg</p>
+          <p class="text-[10px] text-gray-500 mt-0.5">Séances Dou cumulées</p>
+        </div>
+      </section>
+
+      <!-- Aperçu Digest IA -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-3 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-white">Aperçu Digest IA</h2>
+            <p class="text-[11px] text-gray-400">Prêt pour Claude Sonnet · <span id="digest-tokens" class="text-cyan-400 font-semibold">~180 tokens</span></p>
+          </div>
+          <button onclick="copyDigestJson()" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold active:scale-95 transition">
+            Copier le JSON
+          </button>
+        </div>
+        <pre id="digest-json-preview" class="bg-[#090d16] border border-[#1f2937] rounded-xl p-3 text-[11px] text-emerald-300 font-mono overflow-x-auto max-h-56 leading-relaxed"></pre>
+      </section>
+
+      <!-- Capitalisation & Sauvegarde -->
+      <section class="bg-[#111827] border border-[#1f2937] rounded-2xl p-4 space-y-2.5 shadow-lg">
+        <h2 class="text-sm font-bold text-white mb-1">Capitalisation & Sauvegarde</h2>
+        <button onclick="exportBackupJson()" class="w-full py-2.5 px-4 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs font-semibold text-white flex items-center justify-center gap-2 active:scale-[0.98] transition">
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          Exporter sauvegarde JSON
+        </button>
+
+        <label class="w-full py-2.5 px-4 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          Importer JSON
+          <input id="import-json-input" type="file" accept="application/json" onchange="importBackupJson(event)" class="hidden" />
+        </label>
+
+        <button onclick="openResetModal()" class="w-full py-2.5 px-4 rounded-xl bg-red-950/50 hover:bg-red-900/50 border border-red-800/60 text-xs font-semibold text-red-400 flex items-center justify-center gap-2 active:scale-[0.98] transition">
+          Démarrer à zéro (Effacer les données de démo)
+        </button>
+      </section>
+    </main>
+
+    <!-- ==================== BARRE DE NAVIGATION BASSE ==================== -->
+    <nav class="fixed bottom-0 left-0 right-0 z-30 bg-[#090d16]/95 backdrop-blur-lg border-t border-[#1f2937] bottom-nav-safe">
+      <div class="max-w-lg mx-auto grid grid-cols-4 pt-2 px-2">
+        <button onclick="switchTab('today')" data-tab="today" class="nav-btn flex flex-col items-center gap-1 py-1 text-cyan-400">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+          </svg>
+          <span class="text-[10px] font-semibold">Aujourd'hui</span>
+        </button>
+        <button onclick="switchTab('nutrition')" data-tab="nutrition" class="nav-btn flex flex-col items-center gap-1 py-1 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+          <span class="text-[10px] font-semibold">Nutrition</span>
+        </button>
+        <button onclick="switchTab('sport')" data-tab="sport" class="nav-btn flex flex-col items-center gap-1 py-1 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span class="text-[10px] font-semibold">Sport & Poids</span>
+        </button>
+        <button onclick="switchTab('pilotage')" data-tab="pilotage" class="nav-btn flex flex-col items-center gap-1 py-1 text-gray-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+          <span class="text-[10px] font-semibold">Pilotage</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Modal Édition Garmin -->
+  <div id="modal-garmin" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+    <div class="bg-[#111827] border border-[#1f2937] rounded-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex justify-between items-center">
+        <h3 class="text-sm font-bold text-white">Éditer Garmin Epix Pro</h3>
+        <button onclick="closeModal('modal-garmin')" class="text-gray-400 hover:text-white text-lg">&times;</button>
+      </div>
+      <form onsubmit="saveGarminEdit(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Body Battery (/100)</label>
+            <input id="edit-bb" type="number" min="0" max="100" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Score Sommeil (/100)</label>
+            <input id="edit-sleep-score" type="number" min="0" max="100" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Durée Sommeil (ex: 7h 32m)</label>
+            <input id="edit-sleep-dur" type="text" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Pas</label>
+            <input id="edit-steps" type="number" min="0" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Étages</label>
+            <input id="edit-floors" type="number" min="0" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Stress moyen (/100)</label>
+            <input id="edit-stress" type="number" min="0" max="100" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div class="col-span-2">
+            <label class="block text-[10px] text-gray-400 mb-1">FC Repos (bpm)</label>
+            <input id="edit-rhr" type="number" min="30" max="120" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 text-[#090d16] text-xs font-bold">Enregistrer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Cibles Nutrition -->
+  <div id="modal-targets" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+    <div class="bg-[#111827] border border-[#1f2937] rounded-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex justify-between items-center">
+        <h3 class="text-sm font-bold text-white">Cibles Nutritionnelles</h3>
+        <button onclick="closeModal('modal-targets')" class="text-gray-400 hover:text-white text-lg">&times;</button>
+      </div>
+      <form onsubmit="saveTargetsEdit(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] text-gray-400 mb-1">Calories (kcal)</label>
+            <input id="tgt-kcal" type="number" min="1000" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-cyan-400 mb-1">Protéines (g)</label>
+            <input id="tgt-p" type="number" min="20" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-emerald-400 mb-1">Glucides (g)</label>
+            <input id="tgt-g" type="number" min="0" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-amber-400 mb-1">Lipides (g)</label>
+            <input id="tgt-l" type="number" min="10" required class="w-full bg-[#090d16] border border-[#1f2937] rounded-xl px-3 py-2 text-xs text-white" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 text-[#090d16] text-xs font-bold">Mettre à jour les cibles</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Confirmation Reset (zéro window.confirm) -->
+  <div id="modal-reset" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#111827] border border-red-900/60 rounded-2xl w-full max-w-sm p-5 space-y-4">
+      <h3 class="text-sm font-bold text-white">Démarrer à zéro ?</h3>
+      <p class="text-xs text-gray-400 leading-relaxed">
+        Cette action va effacer les données de démonstration (pesées, séances et journal du jour) tout en conservant tes 6 favoris nutrition et tes cibles.
+      </p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="closeModal('modal-reset')" class="py-2 rounded-xl bg-gray-800 text-gray-300 text-xs font-semibold">Annuler</button>
+        <button onclick="confirmResetAll()" class="py-2 rounded-xl bg-red-600 text-white text-xs font-bold">Effacer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de notification -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 px-4 py-2 rounded-full bg-gray-900/95 border border-cyan-500/40 text-xs font-semibold text-cyan-200 shadow-xl">
+    Action enregistrée
+  </div>
+
+  <script>
+    // ==================== ÉTAT & DONNÉES PAR DÉFAUT ====================
+    const STORAGE_KEY = 'jarvis_cockpit_v1';
+
+    function getTodayISO() {
+      const d = new Date();
+      return d.toISOString().split('T')[0];
+    }
+
+    function getPastDateISO(daysAgo) {
+      const d = new Date();
+      d.setDate(d.getDate() - daysAgo);
+      return d.toISOString().split('T')[0];
+    }
+
+    const DEFAULT_FAVORITES = [
+      { id: 'fav1', name: 'Poulet Tikka & Riz', type: 'Déjeuner', kcal: 520, p: 38, g: 62, l: 12 },
+      { id: 'fav2', name: 'Wrap Saumon Protéiné', type: 'Déjeuner', kcal: 380, p: 28, g: 34, l: 14 },
+      { id: 'fav3', name: 'Drink Protéiné 35g', type: 'Collation', kcal: 210, p: 35, g: 14, l: 2 },
+      { id: 'fav4', name: 'Semoule Chocolat Prot.', type: 'Collation', kcal: 190, p: 20, g: 18, l: 4 },
+      { id: 'fav5', name: 'Poulet Crème & Pâtes', type: 'Dîner', kcal: 680, p: 48, g: 75, l: 19 },
+      { id: 'fav6', name: 'Skyr & Avoine', type: 'Petit-déj', kcal: 290, p: 24, g: 38, l: 4 }
+    ];
+
+    function buildDefaultState() {
+      return {
+        lastSync: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+        garmin: {
+          bodyBattery: 78,
+          sleepScore: 84,
+          sleepDuration: '7h 32m',
+          steps: 7420,
+          floors: 11,
+          stress: 26,
+          restingHr: 51
+        },
+        rer: {
+          direction: 'aller', // 'aller' | 'retour'
+          perturbed: false
+        },
+        targets: { kcal: 2500, p: 180, g: 270, l: 75 },
+        favorites: JSON.parse(JSON.stringify(DEFAULT_FAVORITES)),
+        meals: [
+          { id: 'm1', date: getTodayISO(), time: '07:45', name: 'Skyr & Avoine', type: 'Petit-déj', kcal: 290, p: 24, g: 38, l: 4 },
+          { id: 'm2', date: getTodayISO(), time: '12:30', name: 'Poulet Tikka & Riz', type: 'Déjeuner', kcal: 520, p: 38, g: 62, l: 12 }
+        ],
+        weights: [
+          { date: getPastDateISO(6), kg: 79.4, fat: 15.6 },
+          { date: getPastDateISO(5), kg: 79.2, fat: 15.5 },
+          { date: getPastDateISO(4), kg: 79.3, fat: 15.5 },
+          { date: getPastDateISO(3), kg: 78.9, fat: 15.3 },
+          { date: getPastDateISO(2), kg: 78.8, fat: 15.2 },
+          { date: getPastDateISO(1), kg: 78.6, fat: 15.1 },
+          { date: getTodayISO(), kg: 78.5, fat: 15.0 }
+        ],
+        workouts: [
+          { id: 'w1', date: getPastDateISO(2), session: 'Push', exercise: 'Développé couché', sets: 4, reps: 8, weight: 82.5, e1rm: 104.5, volume: 2640 },
+          { id: 'w2', date: getPastDateISO(1), session: 'Pull', exercise: 'Tractions lestées', sets: 4, reps: 8, weight: 15, e1rm: 19.0, volume: 480 }
+        ]
+      };
+    }
+
+    let state = loadState();
+    let weightChartInstance = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return buildDefaultState();
+        const parsed = JSON.parse(raw);
+        return { ...buildDefaultState(), ...parsed };
+      } catch (e) {
+        return buildDefaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        showToast('Erreur de sauvegarde locale');
+      }
+    }
+
+    // ==================== NAVIGATION & TOAST ====================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('text-cyan-400', active);
+        btn.classList.toggle('text-gray-500', !active);
+      });
+
+      window.scrollTo({ top: 0, behavior: 'instant' });
+
+      if (tabName === 'sport') {
+        setTimeout(() => renderWeightChart(), 30);
+      } else if (tabName === 'pilotage') {
+        renderPilotage();
+      }
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.remove('opacity-100', 'translate-y-0');
+        el.classList.add('opacity-0', '-translate-y-2');
+      }, 2100);
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    // ==================== ONGLET 1 : AUJOURD'HUI ====================
+    function renderToday() {
+      const now = new Date();
+      document.getElementById('today-date-label').textContent = now.toLocaleDateString('fr-FR', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+      document.getElementById('last-sync-label').textContent = `Dernière sync : ${state.lastSync}`;
+
+      // Garmin
+      const g = state.garmin;
+      document.getElementById('garmin-bb-val').textContent = g.bodyBattery;
+      const bbDash = 113.1 - (113.1 * Math.min(100, Math.max(0, g.bodyBattery))) / 100;
+      const bbRing = document.getElementById('garmin-bb-ring');
+      bbRing.style.strokeDashoffset = bbDash;
+      bbRing.style.stroke = g.bodyBattery >= 70 ? '#06b6d4' : g.bodyBattery >= 45 ? '#f59e0b' : '#ef4444';
+      document.getElementById('garmin-bb-status').textContent = g.bodyBattery >= 70 ? 'Élevée' : g.bodyBattery >= 45 ? 'Modérée' : 'Basse';
+
+      document.getElementById('garmin-sleep-score').textContent = g.sleepScore;
+      document.getElementById('garmin-sleep-dur').textContent = g.sleepDuration;
+      document.getElementById('garmin-steps-val').textContent = g.steps.toLocaleString('fr-FR');
+      document.getElementById('garmin-steps-bar').style.width = `${Math.min(100, (g.steps / 10000) * 100)}%`;
+      document.getElementById('garmin-floors-val').textContent = g.floors;
+      document.getElementById('garmin-stress-val').textContent = g.stress;
+      document.getElementById('garmin-rhr-val').textContent = g.restingHr;
+
+      // RER B
+      renderRerCard();
+
+      // Nutrition résumé
+      const totals = getTodayNutritionTotals();
+      const t = state.targets;
+      document.getElementById('today-kcal-consumed').textContent = totals.kcal;
+      document.getElementById('today-kcal-target').textContent = `/ ${t.kcal}`;
+      const kcalPct = Math.min(100, (totals.kcal / Math.max(1, t.kcal)) * 100);
+      const kcalRing = document.getElementById('today-kcal-ring');
+      kcalRing.style.strokeDashoffset = 207.3 - (207.3 * kcalPct) / 100;
+      kcalRing.style.stroke = totals.kcal > t.kcal ? '#ef4444' : '#10b981';
+
+      document.getElementById('today-p-val').textContent = Math.round(totals.p);
+      document.getElementById('today-p-tgt').textContent = t.p;
+      document.getElementById('today-p-bar').style.width = `${Math.min(100, (totals.p / Math.max(1, t.p)) * 100)}%`;
+
+      document.getElementById('today-g-val').textContent = Math.round(totals.g);
+      document.getElementById('today-g-tgt').textContent = t.g;
+      document.getElementById('today-g-bar').style.width = `${Math.min(100, (totals.g / Math.max(1, t.g)) * 100)}%`;
+
+      document.getElementById('today-l-val').textContent = Math.round(totals.l);
+      document.getElementById('today-l-tgt').textContent = t.l;
+      document.getElementById('today-l-bar').style.width = `${Math.min(100, (totals.l / Math.max(1, t.l)) * 100)}%`;
+    }
+
+    function triggerSync() {
+      const icon = document.getElementById('sync-icon');
+      icon.classList.add('animate-spin-fast');
+      setTimeout(() => {
+        icon.classList.remove('animate-spin-fast');
+        state.lastSync = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        saveState();
+        renderToday();
+        showToast('Synchronisation locale effectuée');
+      }, 650);
+    }
+
+    function openGarminModal() {
+      const g = state.garmin;
+      document.getElementById('edit-bb').value = g.bodyBattery;
+      document.getElementById('edit-sleep-score').value = g.sleepScore;
+      document.getElementById('edit-sleep-dur').value = g.sleepDuration;
+      document.getElementById('edit-steps').value = g.steps;
+      document.getElementById('edit-floors').value = g.floors;
+      document.getElementById('edit-stress').value = g.stress;
+      document.getElementById('edit-rhr').value = g.restingHr;
+      document.getElementById('modal-garmin').classList.remove('hidden');
+    }
+
+    function saveGarminEdit(e) {
+      e.preventDefault();
+      state.garmin = {
+        bodyBattery: Number(document.getElementById('edit-bb').value),
+        sleepScore: Number(document.getElementById('edit-sleep-score').value),
+        sleepDuration: document.getElementById('edit-sleep-dur').value.trim(),
+        steps: Number(document.getElementById('edit-steps').value),
+        floors: Number(document.getElementById('edit-floors').value),
+        stress: Number(document.getElementById('edit-stress').value),
+        restingHr: Number(document.getElementById('edit-rhr').value)
+      };
+      saveState();
+      renderToday();
+      closeModal('modal-garmin');
+      showToast('Données Garmin mises à jour');
+    }
+
+    function setRerDirection(dir) {
+      state.rer.direction = dir;
+      saveState();
+      renderRerCard();
+    }
+
+    function toggleRerStatus() {
+      state.rer.perturbed = !state.rer.perturbed;
+      saveState();
+      renderRerCard();
+    }
+
+    function renderRerCard() {
+      const isAller = state.rer.direction === 'aller';
+      const pert = state.rer.perturbed;
+
+      const btnAller = document.getElementById('btn-rer-aller');
+      const btnRetour = document.getElementById('btn-rer-retour');
+      btnAller.className = isAller
+        ? 'py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+        : 'py-1.5 rounded-lg text-xs font-medium text-gray-400';
+      btnRetour.className = !isAller
+        ? 'py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+        : 'py-1.5 rounded-lg text-xs font-medium text-gray-400';
+
+      const statusBtn = document.getElementById('rer-status-btn');
+      const alertNote = document.getElementById('rer-alert-note');
+      const doorEl = document.getElementById('rer-door-time');
+
+      if (pert) {
+        statusBtn.textContent = 'Perturbé +18 min';
+        statusBtn.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-red-950/70 text-red-400 border-red-700/70 active:scale-95 transition';
+        alertNote.classList.remove('hidden');
+        doorEl.className = 'text-base font-extrabold text-amber-400 mt-0.5';
+      } else {
+        statusBtn.textContent = 'Trafic Normal';
+        statusBtn.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-emerald-950/70 text-emerald-400 border-emerald-700/70 active:scale-95 transition';
+        alertNote.classList.add('hidden');
+        doorEl.className = 'text-base font-extrabold text-emerald-400 mt-0.5';
+      }
+
+      // Calcul dynamique des 2 prochains trains à partir de l'heure courante
+      const now = new Date();
+      const t1 = new Date(now.getTime() + (pert ? 14 : 6) * 60000);
+      const t2 = new Date(now.getTime() + (pert ? 26 : 14) * 60000);
+      const fmt = d => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+      document.getElementById('rer-train-1').textContent = fmt(t1);
+      document.getElementById('rer-train-2').textContent = fmt(t2);
+      document.getElementById('rer-train-1-code').textContent = isAller ? 'KALI · Voie 42' : 'EKLI · Voie 1';
+      document.getElementById('rer-train-2-code').textContent = isAller ? 'PIST · Voie 42' : 'GOTA · Voie 1';
+      doorEl.textContent = `${(isAller ? 44 : 46) + (pert ? 18 : 0)} min`;
+    }
+
+    // ==================== ONGLET 2 : NUTRITION ====================
+    function getTodayNutritionTotals() {
+      const today = getTodayISO();
+      return state.meals
+        .filter(m => m.date === today)
+        .reduce((acc, m) => ({
+          kcal: acc.kcal + Number(m.kcal || 0),
+          p: acc.p + Number(m.p || 0),
+          g: acc.g + Number(m.g || 0),
+          l: acc.l + Number(m.l || 0)
+        }), { kcal: 0, p: 0, g: 0, l: 0 });
+    }
+
+    function renderNutrition() {
+      const totals = getTodayNutritionTotals();
+      const t = state.targets;
+      const left = t.kcal - totals.kcal;
+      const leftEl = document.getElementById('nut-kcal-left');
+      leftEl.textContent = left;
+      leftEl.className = left < 0 ? 'text-red-400' : 'text-white';
+
+      document.getElementById('nut-p-sum').textContent = Math.round(totals.p);
+      document.getElementById('nut-p-tgt').textContent = t.p;
+      document.getElementById('nut-g-sum').textContent = Math.round(totals.g);
+      document.getElementById('nut-g-tgt').textContent = t.g;
+      document.getElementById('nut-l-sum').textContent = Math.round(totals.l);
+      document.getElementById('nut-l-tgt').textContent = t.l;
+
+      // Favoris
+      const favGrid = document.getElementById('favorites-grid');
+      if (state.favorites.length === 0) {
+        favGrid.innerHTML = `<p class="col-span-2 text-xs text-gray-500 text-center py-3">Aucun favori enregistré.</p>`;
+      } else {
+        favGrid.innerHTML = state.favorites.map(f => `
+          <div class="relative group bg-[#111827] border border-[#1f2937] hover:border-cyan-500/50 rounded-xl p-3 text-left transition active:scale-[0.97]">
+            <button onclick="quickAddFavorite('${f.id}')" class="w-full text-left pr-5">
+              <p class="text-xs font-bold text-white truncate">${escapeHtml(f.name)}</p>
+              <p class="text-[11px] font-semibold text-cyan-400 mt-0.5">${f.kcal} kcal</p>
+              <p class="text-[10px] text-gray-400 mt-0.5">${f.p}P · ${f.g}G · ${f.l}L</p>
+            </button>
+            <button onclick="deleteFavorite('${f.id}')" title="Supprimer" class="absolute top-2 right-2 w-5 h-5 rounded-full text-gray-500 hover:text-red-400 hover:bg-gray-800 flex items-center justify-center text-xs">
+              &times;
+            </button>
+          </div>
+        `).join('');
+      }
+
+      // Journal du jour
+      const todayMeals = state.meals.filter(m => m.date === getTodayISO()).reverse();
+      const listEl = document.getElementById('today-meals-list');
+      if (todayMeals.length === 0) {
+        listEl.innerHTML = `<div class="bg-[#111827] border border-[#1f2937] rounded-xl p-4 text-center text-xs text-gray-500">Aucun repas enregistré aujourd'hui.</div>`;
+      } else {
+        listEl.innerHTML = todayMeals.map(m => `
+          <div class="bg-[#111827] border border-[#1f2937] rounded-xl p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 font-medium">${escapeHtml(m.type)}</span>
+                <span class="text-[10px] text-gray-500">${m.time}</span>
+              </div>
+              <p class="text-xs font-bold text-white truncate mt-1">${escapeHtml(m.name)}</p>
+              <p class="text-[11px] text-gray-400 mt-0.5">
+                <span class="text-white font-semibold">${m.kcal} kcal</span> ·
+                <span class="text-cyan-400">${m.p}P</span> ·
+                <span class="text-emerald-400">${m.g}G</span> ·
+                <span class="text-amber-400">${m.l}L</span>
+              </p>
+            </div>
+            <button onclick="deleteMeal('${m.id}')" class="p-2 text-gray-500 hover:text-red-400 active:scale-90 transition" title="Supprimer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+        `).join('');
+      }
+    }
+
+    function quickAddFavorite(favId) {
+      const fav = state.favorites.find(f => f.id === favId);
+      if (!fav) return;
+      state.meals.push({
+        id: 'm_' + Date.now(),
+        date: getTodayISO(),
+        time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+        name: fav.name,
+        type: fav.type || 'Repas',
+        kcal: fav.kcal,
+        p: fav.p,
+        g: fav.g,
+        l: fav.l
+      });
+      saveState();
+      renderNutrition();
+      renderToday();
+      showToast(`+ ${fav.name} (${fav.kcal} kcal)`);
+    }
+
+    function deleteFavorite(favId) {
+      state.favorites = state.favorites.filter(f => f.id !== favId);
+      saveState();
+      renderNutrition();
+      showToast('Favori supprimé');
+    }
+
+    function handleAddCustomMeal(e) {
+      e.preventDefault();
+      const name = document.getElementById('meal-name').value.trim();
+      const type = document.getElementById('meal-type').value;
+      const kcal = Number(document.getElementById('meal-kcal').value);
+      const p = Number(document.getElementById('meal-p').value);
+      const g = Number(document.getElementById('meal-g').value);
+      const l = Number(document.getElementById('meal-l').value);
+      const saveFav = document.getElementById('meal-save-fav').checked;
+
+      state.meals.push({
+        id: 'm_' + Date.now(),
+        date: getTodayISO(),
+        time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+        name, type, kcal, p, g, l
+      });
+
+      if (saveFav) {
+        state.favorites.push({ id: 'fav_' + Date.now(), name, type, kcal, p, g, l });
+      }
+
+      saveState();
+      e.target.reset();
+      renderNutrition();
+      renderToday();
+      showToast(`Repas ajouté (${kcal} kcal)`);
+    }
+
+    function deleteMeal(id) {
+      state.meals = state.meals.filter(m => m.id !== id);
+      saveState();
+      renderNutrition();
+      renderToday();
+      showToast('Repas supprimé');
+    }
+
+    function openTargetsModal() {
+      document.getElementById('tgt-kcal').value = state.targets.kcal;
+      document.getElementById('tgt-p').value = state.targets.p;
+      document.getElementById('tgt-g').value = state.targets.g;
+      document.getElementById('tgt-l').value = state.targets.l;
+      document.getElementById('modal-targets').classList.remove('hidden');
+    }
+
+    function saveTargetsEdit(e) {
+      e.preventDefault();
+      state.targets = {
+        kcal: Number(document.getElementById('tgt-kcal').value),
+        p: Number(document.getElementById('tgt-p').value),
+        g: Number(document.getElementById('tgt-g').value),
+        l: Number(document.getElementById('tgt-l').value)
+      };
+      saveState();
+      renderNutrition();
+      renderToday();
+      closeModal('modal-targets');
+      showToast('Cibles mises à jour');
+    }
+
+    // ==================== ONGLET 3 : SPORT & POIDS ====================
+    function renderSportAndWeight() {
+      const sorted = [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
+      const latestEl = document.getElementById('weight-latest-val');
+      const deltaEl = document.getElementById('weight-delta-badge');
+
+      if (sorted.length > 0) {
+        const latest = sorted[sorted.length - 1];
+        latestEl.textContent = latest.kg.toFixed(1);
+        const last7 = sorted.slice(-7);
+        const avg7 = last7.reduce((s, w) => s + w.kg, 0) / last7.length;
+        const delta = latest.kg - avg7;
+        const sign = delta > 0 ? '+' : '';
+        deltaEl.textContent = `${sign}${delta.toFixed(2)} kg`;
+        deltaEl.className = delta <= 0
+          ? 'inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60'
+          : 'inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-bold bg-amber-950/80 text-amber-400 border border-amber-800/60';
+      } else {
+        latestEl.textContent = '--.-';
+        deltaEl.textContent = 'Aucune donnée';
+      }
+
+      // Historique séances
+      const woList = document.getElementById('workouts-list');
+      const recentWo = [...state.workouts].reverse().slice(0, 15);
+      if (recentWo.length === 0) {
+        woList.innerHTML = `<div class="bg-[#111827] border border-[#1f2937] rounded-xl p-4 text-center text-xs text-gray-500">Aucun exercice enregistré.</div>`;
+      } else {
+        woList.innerHTML = recentWo.map(w => `
+          <div class="bg-[#111827] border border-[#1f2937] rounded-xl p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/50 font-semibold">${escapeHtml(w.session)}</span>
+                <span class="text-[10px] text-gray-500">${w.date}</span>
+              </div>
+              <p class="text-xs font-bold text-white truncate mt-1">${escapeHtml(w.exercise)}</p>
+              <p class="text-[11px] text-gray-400 mt-0.5">${w.sets} × ${w.reps} @ ${w.weight} kg</p>
+              <div class="flex items-center gap-2 mt-1.5">
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 font-semibold">1RM: ${w.e1rm} kg</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold">Vol: ${w.volume} kg</span>
+              </div>
+            </div>
+            <button onclick="deleteWorkout('${w.id}')" class="p-2 text-gray-500 hover:text-red-400 active:scale-90 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+        `).join('');
+      }
+    }
+
+    function renderWeightChart() {
+      const canvas = document.getElementById('weight-chart');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const last10 = [...state.weights].sort((a, b) => a.date.localeCompare(b.date)).slice(-10);
+
+      if (weightChartInstance) {
+        weightChartInstance.destroy();
+      }
+
+      weightChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: last10.map(w => w.date.slice(5)),
+          datasets: [{
+            label: 'Poids (kg)',
+            data: last10.map(w => w.kg),
+            borderColor: '#06b6d4',
+            backgroundColor: 'rgba(6, 182, 212, 0.14)',
+            borderWidth: 2.5,
+            pointBackgroundColor: '#06b6d4',
+            pointRadius: 3.5,
+            tension: 0.35,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              grid: { color: 'rgba(31,41,55,0.5)' },
+              ticks: { color: '#9ca3af', font: { size: 10 } }
+            },
+            y: {
+              grid: { color: 'rgba(31,41,55,0.5)' },
+              ticks: { color: '#9ca3af', font: { size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    function handleAddWeight(e) {
+      e.preventDefault();
+      const kg = Number(document.getElementById('weight-input-kg').value);
+      const fatRaw = document.getElementById('weight-input-fat').value;
+      const fat = fatRaw ? Number(fatRaw) : null;
+      const today = getTodayISO();
+
+      const existingIdx = state.weights.findIndex(w => w.date === today);
+      if (existingIdx >= 0) {
+        state.weights[existingIdx] = { date: today, kg, fat };
+      } else {
+        state.weights.push({ date: today, kg, fat });
+      }
+
+      saveState();
+      e.target.reset();
+      renderSportAndWeight();
+      renderWeightChart();
+      showToast(`Pesée enregistrée : ${kg.toFixed(1)} kg`);
+    }
+
+    function updateLiveWorkoutCalc() {
+      const sets = Number(document.getElementById('wo-sets').value) || 0;
+      const reps = Number(document.getElementById('wo-reps').value) || 0;
+      const weight = Number(document.getElementById('wo-weight').value) || 0;
+      const e1rm = weight > 0 && reps > 0 ? weight * (1 + reps / 30) : 0;
+      const vol = sets * reps * weight;
+      document.getElementById('live-1rm').textContent = `${e1rm.toFixed(1)} kg`;
+      document.getElementById('live-vol').textContent = `${Math.round(vol)} kg`;
+    }
+
+    function handleAddWorkout(e) {
+      e.preventDefault();
+      const session = document.getElementById('wo-session').value.trim();
+      const exercise = document.getElementById('wo-exercise').value.trim();
+      const sets = Number(document.getElementById('wo-sets').value);
+      const reps = Number(document.getElementById('wo-reps').value);
+      const weight = Number(document.getElementById('wo-weight').value);
+      const e1rm = Number((weight * (1 + reps / 30)).toFixed(1));
+      const volume = Math.round(sets * reps * weight);
+
+      state.workouts.push({
+        id: 'w_' + Date.now(),
+        date: getTodayISO(),
+        session, exercise, sets, reps, weight, e1rm, volume
+      });
+
+      saveState();
+      e.target.reset();
+      updateLiveWorkoutCalc();
+      renderSportAndWeight();
+      showToast(`Exercice loggé (1RM: ${e1rm} kg)`);
+    }
+
+    function deleteWorkout(id) {
+      state.workouts = state.workouts.filter(w => w.id !== id);
+      saveState();
+      renderSportAndWeight();
+      showToast('Exercice supprimé');
+    }
+
+    // ==================== ONGLET 4 : PILOTAGE ====================
+    function buildCompactDigest() {
+      const cutoff = getPastDateISO(6);
+      const recentMeals = state.meals.filter(m => m.date >= cutoff);
+      const daysMap = {};
+      recentMeals.forEach(m => {
+        if (!daysMap[m.date]) daysMap[m.date] = { kcal: 0, p: 0 };
+        daysMap[m.date].kcal += m.kcal;
+        daysMap[m.date].p += m.p;
+      });
+      const loggedDays = Object.values(daysMap);
+      const avgKcal = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.kcal, 0) / loggedDays.length) : 0;
+      const avgProt = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.p, 0) / loggedDays.length) : 0;
+
+      const sortedW = [...state.weights].sort((a, b) => a.date.localeCompare(b.date)).slice(-7);
+      const wTrend = sortedW.length >= 2 ? Number((sortedW[sortedW.length - 1].kg - sortedW[0].kg).toFixed(2)) : 0;
+
+      const recentWo = state.workouts.filter(w => w.date >= cutoff);
+      const totalVol = recentWo.reduce((s, w) => s + w.volume, 0);
+
+      return {
+        date: getTodayISO(),
+        garmin_today: {
+          bb: state.garmin.bodyBattery,
+          sleep: state.garmin.sleepScore,
+          steps: state.garmin.steps,
+          stress: state.garmin.stress,
+          rhr: state.garmin.restingHr
+        },
+        nutrition_7d: {
+          avg_kcal: avgKcal,
+          target_kcal: state.targets.kcal,
+          avg_prot_g: avgProt,
+          target_prot_g: state.targets.p
+        },
+        body_7d: {
+          latest_kg: sortedW.length ? sortedW[sortedW.length - 1].kg : null,
+          trend_kg: wTrend
+        },
+        training_7d: {
+          sets_logged: recentWo.reduce((s, w) => s + w.sets, 0),
+          total_vol_kg: totalVol,
+          top_lifts: recentWo.slice(-3).map(w => `${w.exercise} (1RM ${w.e1rm}kg)`)
+        }
+      };
+    }
+
+    function renderPilotage() {
+      const digest = buildCompactDigest();
+      document.getElementById('kpi-avg-kcal').textContent = `${digest.nutrition_7d.avg_kcal} kcal`;
+      document.getElementById('kpi-avg-prot').textContent = `${digest.nutrition_7d.avg_prot_g} g`;
+      document.getElementById('kpi-prot-target').textContent = state.targets.p;
+
+      const sign = digest.body_7d.trend_kg > 0 ? '+' : '';
+      document.getElementById('kpi-weight-trend').textContent = `${sign}${digest.body_7d.trend_kg} kg`;
+      document.getElementById('kpi-total-vol').textContent = `${digest.training_7d.total_vol_kg.toLocaleString('fr-FR')} kg`;
+
+      const jsonStr = JSON.stringify(digest, null, 2);
+      document.getElementById('digest-json-preview').textContent = jsonStr;
+      const estTokens = Math.max(1, Math.round(jsonStr.length / 3.8));
+      document.getElementById('digest-tokens').textContent = `~${estTokens} tokens`;
+    }
+
+    function copyDigestJson() {
+      const text = document.getElementById('digest-json-preview').textContent;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Digest JSON copié pour Claude');
+      } catch (e) {
+        showToast('Copie impossible sur ce navigateur');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function exportBackupJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `jarvis_backup_${getTodayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Sauvegarde JSON exportée');
+    }
+
+    function importBackupJson(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!imported.targets || !Array.isArray(imported.favorites)) {
+            throw new Error('Format invalide');
+          }
+          state = { ...buildDefaultState(), ...imported };
+          saveState();
+          initAllViews();
+          showToast('Sauvegarde restaurée avec succès');
+        } catch (err) {
+          showToast('Fichier JSON invalide');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function openResetModal() {
+      document.getElementById('modal-reset').classList.remove('hidden');
+    }
+
+    function confirmResetAll() {
+      state.meals = [];
+      state.weights = [];
+      state.workouts = [];
+      saveState();
+      closeModal('modal-reset');
+      initAllViews();
+      showToast('Données de démo effacées');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    function initAllViews() {
+      renderToday();
+      renderNutrition();
+      renderSportAndWeight();
+      renderPilotage();
+    }
+
+    // Démarrage initial
+    window.addEventListener('DOMContentLoaded', () => {
+      initAllViews();
+    });
+  </script>
+</body>
+</html>
